@@ -16,8 +16,12 @@ import {
 import {
   validateTemplate
 } from "../services/validationEngine";
+import {
+  isMetadataDirty
+} from "../services/metadataDirty";
 
 import ReviewCompactCard from "../components/review/ReviewCompactCard";
+import KeywordEditorModal from "../components/review/KeywordEditorModal";
 
 
 import {
@@ -42,6 +46,42 @@ export default function Review() {
   useTemplateStore(
     (state) => state.removeTemplate
   );
+
+  const markMetadataSaved =
+  useTemplateStore(
+    (state) => state.markMetadataSaved
+  );
+
+  const [savingIndex, setSavingIndex] =
+  useState<number | null>(null);
+
+  const [savingAll, setSavingAll] =
+  useState(false);
+
+  const [keywordEditorIndex, setKeywordEditorIndex] =
+  useState<number | null>(null);
+
+  const [exportProgress, setExportProgress] = useState<{
+    percent: number;
+    doneTemplates: number;
+    totalTemplates: number;
+    currentName: string;
+    status: "exporting" | "done" | "error";
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = window.electronAPI.onClaudeExportProgress(
+      (progress) => {
+        setExportProgress((prev) =>
+          prev && prev.status === "exporting"
+            ? { ...prev, ...progress }
+            : prev
+        );
+      }
+    );
+    return unsubscribe;
+  }, []);
 
   const updateFilenamePrefix =
 useTemplateStore(
@@ -109,6 +149,267 @@ useEffect(() => {
       handleResize
     );
 }, []);
+
+
+// Write one template's edits back to its source files:
+// title -> main file rename, keywords/size/pages -> JPG metadata.
+const saveMetadataToFiles = async (index: number) => {
+  const item = templates[index];
+  if (!item || !isMetadataDirty(item)) return;
+
+  setSavingIndex(index);
+  try {
+    const result =
+      await window.electronAPI.updateTemplateMetadata({
+        folderPath: item.path,
+        title: item.title,
+        keywords: item.keywords,
+        templateSize: item.templateSize,
+        pages: item.pages,
+      });
+
+    markMetadataSaved(index, result);
+    toast.success(`Saved to files: ${result.templateFile}`);
+  } catch (error) {
+    console.error(error);
+    toast.error(
+      error instanceof Error
+        ? error.message
+        : "Failed to save metadata to files"
+    );
+    throw error;
+  } finally {
+    setSavingIndex(null);
+  }
+};
+
+
+// Keyword popup: Apply only updates the Review row (then Save to Files
+// writes it), Apply & Save writes straight to the source files.
+const applyKeywords = (index: number, keywords: string) => {
+  updateTemplate(index, "keywords", keywords);
+};
+
+const applyKeywordsAndSave = async (index: number, keywords: string) => {
+  const item = templates[index];
+  if (!item) return;
+
+  updateTemplate(index, "keywords", keywords);
+  setSavingIndex(index);
+  try {
+    const result =
+      await window.electronAPI.updateTemplateMetadata({
+        folderPath: item.path,
+        title: item.title,
+        keywords,
+        templateSize: item.templateSize,
+        pages: item.pages,
+      });
+
+    markMetadataSaved(index, result);
+    toast.success(`Keywords saved to files: ${result.templateFile}`);
+  } catch (error) {
+    console.error(error);
+    toast.error(
+      error instanceof Error
+        ? error.message
+        : "Failed to save keywords to files"
+    );
+    throw error;
+  } finally {
+    setSavingIndex(null);
+  }
+};
+
+const dirtyCount = templates.filter(isMetadataDirty).length;
+
+const saveAllMetadataToFiles = async () => {
+  const dirtyIndexes = templates
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => isMetadataDirty(item))
+    .map(({ index }) => index);
+
+  if (dirtyIndexes.length === 0) return;
+
+  setSavingAll(true);
+  let saved = 0;
+  let failed = 0;
+
+  for (const index of dirtyIndexes) {
+    try {
+      await saveMetadataToFiles(index);
+      saved++;
+    } catch {
+      failed++;
+    }
+  }
+
+  setSavingAll(false);
+
+  if (failed > 0) {
+    toast.error(
+      `Saved ${saved} template(s), ${failed} failed. Check the red messages.`
+    );
+    throw new Error("Some templates failed to save");
+  }
+
+  toast.success(`All ${saved} template(s) saved to files`);
+};
+
+
+
+// Muse bridge: export a request pack to send to Muse in chat,
+// then import the result JSON Muse returns (no AI API key needed).
+const exportClaudeRequest = async () => {
+  setExportProgress({
+    percent: 0,
+    doneTemplates: 0,
+    totalTemplates: templates.length,
+    currentName: "",
+    status: "exporting",
+    message: "",
+  });
+  try {
+    const result =
+      await window.electronAPI.exportClaudeRequest(templates);
+    const message = result.bridgeFolder
+      ? `Export complete ✅ ${result.templateCount} ta template pack Drive folder e geche${
+          result.cleanedUp.length > 0
+            ? ` (purano ${result.cleanedUp.length} ta pack cleanup hoise)`
+            : ""
+        }. Drive sync "Up to date" hole Muse (bodda) ke ping dao: "export for muse complete" — result ashle app nijei auto-import korbe.`
+      : `Export complete ✅ Request pack ready on Desktop: ${result.packPath} — zip kore Muse ke pathao`;
+    setExportProgress({
+      percent: 100,
+      doneTemplates: result.templateCount,
+      totalTemplates: result.templateCount,
+      currentName: "",
+      status: "done",
+      message,
+    });
+    toast.success("Export complete — Muse ke ping dao");
+  } catch (error) {
+    console.error(error);
+    const message =
+      error instanceof Error ? error.message : "Export failed";
+    setExportProgress((prev) => ({
+      percent: prev?.percent ?? 0,
+      doneTemplates: prev?.doneTemplates ?? 0,
+      totalTemplates: prev?.totalTemplates ?? templates.length,
+      currentName: "",
+      status: "error",
+      message,
+    }));
+    toast.error(message);
+    throw error;
+  }
+};
+
+const importClaudeMetadata = async () => {
+  try {
+    const entries =
+      await window.electronAPI.importClaudeMetadata();
+    if (!entries) return;
+
+    let matched = 0;
+    const unmatched: string[] = [];
+
+    for (const entry of entries) {
+      const index = templates.findIndex(
+        (item) =>
+          (entry.folderPath && item.path === entry.folderPath) ||
+          (entry.folderName && item.name === entry.folderName)
+      );
+
+      if (index === -1) {
+        unmatched.push(entry.folderName || entry.id || "unknown");
+        continue;
+      }
+
+      if (entry.title) {
+        updateTemplate(index, "title", entry.title);
+      }
+      if (entry.keywords) {
+        updateTemplate(index, "keywords", entry.keywords);
+      }
+      if (entry.category) {
+        updateTemplate(index, "category", entry.category);
+      }
+      if (entry.templateSize) {
+        updateTemplate(index, "templateSize", entry.templateSize);
+      }
+      if (entry.pages) {
+        updateTemplate(index, "pages", entry.pages);
+      }
+      if (entry.colorspace) {
+        updateTemplate(index, "colorspace", entry.colorspace);
+      }
+      matched++;
+    }
+
+    if (matched > 0) {
+      toast.success(
+        `${matched} template(s) updated from Muse — check kore Save All to Files dao`
+      );
+    }
+    if (unmatched.length > 0) {
+      toast.error(
+        `Match hoy nai: ${unmatched.join(", ")} — folder scan kore abar try koro`
+      );
+    }
+    if (matched === 0) {
+      throw new Error("No matching templates");
+    }
+  } catch (error) {
+    console.error(error);
+    if (
+      error instanceof Error &&
+      error.message !== "No matching templates"
+    ) {
+      toast.error(error.message);
+    }
+    throw error;
+  }
+};
+
+// Auto-import: watch the Drive sync folder and import Muse's
+// result by itself as soon as it syncs down (no click needed).
+// Save All to Files stays manual so the user checks first.
+useEffect(() => {
+  let seenKey = "";
+  let importing = false;
+  const check = async () => {
+    if (importing || templates.length === 0) return;
+    try {
+      const result =
+        await window.electronAPI.checkClaudeResult();
+      if (result?.isNew) {
+        const key = `${result.path}|${result.modifiedAt}`;
+        if (key !== seenKey) {
+          seenKey = key;
+          importing = true;
+          toast.success(
+            "🤖 Muse result esheche — auto import hocche",
+            { duration: 6000 }
+          );
+          try {
+            await importClaudeMetadata();
+          } catch {
+            // import handler already reported the problem
+          } finally {
+            importing = false;
+          }
+        }
+      }
+    } catch {
+      // bridge folder not set or unreadable; stay quiet
+    }
+  };
+  check();
+  const timer = setInterval(check, 15000);
+  return () => clearInterval(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [templates.length]);
 
 const generateExcel = async () => {
   
@@ -208,6 +509,12 @@ toast.success(
 <ReviewHeader
   onGenerateExcel={generateExcel}
   onGeneratePackages={generatePackages}
+  onSaveAllMetadata={saveAllMetadataToFiles}
+  dirtyCount={dirtyCount}
+  savingAll={savingAll}
+  onExportClaude={exportClaudeRequest}
+  onImportClaude={importClaudeMetadata}
+  templateCount={templates.length}
 />
 
 <div
@@ -371,7 +678,7 @@ justifyContent:"space-between"
     style={{
       display: "grid",
       gridTemplateColumns:
-      "6% 24% 6% 9% 7% 7% 16% 8% 9%",
+      "6% 23% 6% 9% 7% 7% 16% 8% 10%",
       gap: "14px",
       alignItems: "center",
       padding: "14px 18px",
@@ -419,6 +726,10 @@ justifyContent:"space-between"
     updateTemplate={updateTemplate}
     isValid={isValid}
     allErrors={allErrors}
+    isDirty={isMetadataDirty(item)}
+    isSaving={savingIndex === index || savingAll}
+    onSaveMetadata={() => saveMetadataToFiles(index)}
+    onEditKeywords={() => setKeywordEditorIndex(index)}
   />
 ) : (
   <ReviewDesktopCard
@@ -430,6 +741,10 @@ justifyContent:"space-between"
     removeTemplate={removeTemplate}
     isValid={isValid}
     allErrors={allErrors}
+    isDirty={isMetadataDirty(item)}
+    isSaving={savingIndex === index || savingAll}
+    onSaveMetadata={() => saveMetadataToFiles(index)}
+    onEditKeywords={() => setKeywordEditorIndex(index)}
   onPreview={() => {
   setPreviewItem({
     thumbnail: item.thumbnail,
@@ -594,6 +909,23 @@ justifyContent:"space-between"
 
 
 
+    {keywordEditorIndex !== null &&
+      templates[keywordEditorIndex] && (
+        <KeywordEditorModal
+          key={keywordEditorIndex}
+          title={templates[keywordEditorIndex].title}
+          templateType={templates[keywordEditorIndex].templateType}
+          initialKeywords={templates[keywordEditorIndex].keywords}
+          onClose={() => setKeywordEditorIndex(null)}
+          onApply={(keywords) =>
+            applyKeywords(keywordEditorIndex, keywords)
+          }
+          onApplyAndSave={(keywords) =>
+            applyKeywordsAndSave(keywordEditorIndex, keywords)
+          }
+        />
+      )}
+
     {showAssetReport && (
   <AssetValidationReport
     templates={templates}
@@ -601,6 +933,99 @@ justifyContent:"space-between"
   />
 )}
 
-    </Layout>
+    
+{exportProgress && (
+  <div
+    style={{
+      position: "fixed",
+      inset: 0,
+      background: "rgba(15,23,42,.55)",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "center",
+      zIndex: 1000,
+    }}
+  >
+    <div
+      style={{
+        background: "#fff",
+        borderRadius: "18px",
+        padding: "28px",
+        width: "min(480px, 92vw)",
+        boxShadow: "0 24px 60px rgba(0,0,0,.25)",
+      }}
+    >
+      <h3 style={{ margin: "0 0 6px" }}>
+        {exportProgress.status === "done"
+          ? "✅ Export Complete"
+          : exportProgress.status === "error"
+            ? "❌ Export Failed"
+            : "🤖 Exporting for Muse..."}
+      </h3>
+      <p style={{ margin: "0 0 16px", color: "#475569", fontSize: "14px" }}>
+        {exportProgress.status === "exporting"
+          ? `${exportProgress.doneTemplates} / ${exportProgress.totalTemplates} template${
+              exportProgress.currentName
+                ? ` — ${exportProgress.currentName}`
+                : ""
+            }`
+          : exportProgress.message}
+      </p>
+      <div
+        style={{
+          height: "14px",
+          borderRadius: "999px",
+          background: "#e2e8f0",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            height: "100%",
+            width: `${exportProgress.percent}%`,
+            borderRadius: "999px",
+            background:
+              exportProgress.status === "error" ? "#dc2626" : "#2563eb",
+            transition: "width .25s ease",
+          }}
+        />
+      </div>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          marginTop: "10px",
+          fontSize: "14px",
+          fontWeight: 600,
+        }}
+      >
+        <span>{exportProgress.percent}%</span>
+        <span>
+          {exportProgress.doneTemplates} / {exportProgress.totalTemplates}
+        </span>
+      </div>
+      {exportProgress.status !== "exporting" && (
+        <button
+          onClick={() => setExportProgress(null)}
+          style={{
+            marginTop: "20px",
+            width: "100%",
+            height: "44px",
+            border: "none",
+            borderRadius: "12px",
+            background: "#2563eb",
+            color: "#fff",
+            fontWeight: 700,
+            cursor: "pointer",
+          }}
+        >
+          Close
+        </button>
+      )}
+    </div>
+  </div>
+)}
+
+</Layout>
   );
 }

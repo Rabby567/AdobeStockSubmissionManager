@@ -318,10 +318,20 @@ const copyScript = async () => {
     >
       <div style={{ fontSize: "34px" }}>③</div>
 
-      <h3>Generate Excel</h3>
+      <h3>Review, Edit &amp; Save to Files</h3>
 
       <p style={{ color: "#6b7280", lineHeight: 1.7 }}>
-        Review the detected metadata and generate the Adobe Stock Excel file.
+        On the Review page you can edit Title, Size and Pages directly.
+        Click the Keywords field to open the keyword popup: every keyword
+        is a chip with a × button to delete the whole keyword in one
+        click, chips can be dragged to change order, and new keywords
+        can be added there (maximum 49).
+        Rows with edits show "Unsaved changes" — click "Save to Files"
+        (or "Save All to Files") and the app updates the source files:
+        the main template file is renamed to the new title, and the
+        Tags + Comments (with 5-star Rating) are written into both
+        Thumbnail.jpg and Preview1.jpg. Originals are backed up in the
+        app data folder before every save. Then generate the CSV file.
       </p>
     </div>
 

@@ -9,10 +9,34 @@ import {
   useGoogleSheetStore,
 } from "../store/useGoogleSheetStore";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 
 export default function Settings() {
+
+const [bridgeFolder, setBridgeFolder] = useState("");
+
+useEffect(() => {
+  window.electronAPI
+    .getClaudeBridgeFolder()
+    .then(setBridgeFolder)
+    .catch(() => {});
+}, []);
+
+const chooseBridgeFolder = async () => {
+  const folder =
+    await window.electronAPI.chooseClaudeBridgeFolder();
+  setBridgeFolder(folder);
+  if (folder) {
+    toast.success("Claude Bridge folder set");
+  }
+};
+
+const clearBridgeFolder = async () => {
+  await window.electronAPI.clearClaudeBridgeFolder();
+  setBridgeFolder("");
+  toast.success("Claude Bridge folder cleared");
+};
 
 
 const saveRules = async () => {
@@ -556,6 +580,53 @@ const inputStyle = {
 
 </div>
 
+
+
+      <div
+  style={{
+    background: "#fff",
+    borderRadius: "20px",
+    padding: "28px",
+    boxShadow: "0 10px 28px rgba(0,0,0,.05)",
+    marginBottom: "30px",
+  }}
+>
+  <h2 style={{ margin: 0, fontSize: "24px", color: "#111827" }}>
+    🤖 Claude Bridge — Google Drive Sync Folder
+  </h2>
+  <p style={{ marginTop: "8px", color: "#6b7280", lineHeight: 1.7 }}>
+    Google Drive for Desktop er vitore ekta folder choose koro
+    (jemon <b>G:\My Drive\Claude Bridge</b>). Tarpor
+    "Export for Muse" pack ta oi folder ei jabe ar Drive e
+    auto upload hobe. Muse result dile setao sync hoye PC te
+    neme asbe, ar "Import from Muse" nijei khuje nibe —
+    haate upload/download lagbe na.
+  </p>
+  <div
+    style={{
+      marginTop: "16px",
+      padding: "14px 16px",
+      background: "#f8fafc",
+      border: "1px solid #e5e7eb",
+      borderRadius: "10px",
+      fontSize: "14px",
+      color: bridgeFolder ? "#111827" : "#9ca3af",
+      wordBreak: "break-all",
+    }}
+  >
+    {bridgeFolder || "No folder set — export pack Desktop e jabe"}
+  </div>
+  <div style={{ marginTop: "16px", display: "flex", gap: "12px" }}>
+    <Button color="blue" size="lg" onClick={chooseBridgeFolder}>
+      Choose Drive Folder
+    </Button>
+    {bridgeFolder && (
+      <Button color="red" variant="outline" size="lg" onClick={clearBridgeFolder}>
+        Clear
+      </Button>
+    )}
+  </div>
+</div>
 
     </div>
     </Layout>

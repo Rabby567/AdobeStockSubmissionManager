@@ -31,3 +31,10 @@ latest.yml
 *.zip
 dist/
 release/
+
+# Secrets
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example

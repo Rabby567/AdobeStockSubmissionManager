@@ -29,6 +29,16 @@ export type TemplateItem = {
 
   filename: string;
   title: string;
+
+  // Actual main template file name in the folder (e.g. "Title.ait")
+  templateFile?: string;
+
+  // Values as last read from / saved to the source files.
+  // Review compares edits against these to show "Unsaved changes".
+  sourceTitle?: string;
+  sourceKeywords?: string;
+  sourceTemplateSize?: string;
+  sourcePages?: string;
   category: string;
   colorspace: string;
   hasThumbnail: boolean;

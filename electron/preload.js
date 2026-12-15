@@ -1,9 +1,13 @@
 console.log("PRELOAD LOADED");
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 contextBridge.exposeInMainWorld("electronAPI", {
   selectFolder: () =>
     ipcRenderer.invoke("select-folder"),
+
+  // Real file-system path of a dropped file/folder (Electron webUtils)
+  getPathForFile: (file) =>
+    webUtils.getPathForFile(file),
 
   scanFolder: (folderPath) =>
     ipcRenderer.invoke("scan-folder", folderPath),
@@ -16,6 +20,42 @@ contextBridge.exposeInMainWorld("electronAPI", {
       "generate-packages",
       templates
     ),
+
+  updateTemplateMetadata: (input) =>
+    ipcRenderer.invoke(
+      "update-template-metadata",
+      input
+    ),
+
+  exportClaudeRequest: (templates) =>
+    ipcRenderer.invoke(
+      "export-claude-request",
+      templates
+    ),
+
+  onClaudeExportProgress: (callback) => {
+    const listener = (_event, progress) => callback(progress);
+    ipcRenderer.on("claude-export-progress", listener);
+    return () =>
+      ipcRenderer.removeListener("claude-export-progress", listener);
+  },
+
+  importClaudeMetadata: () =>
+    ipcRenderer.invoke(
+      "import-claude-metadata"
+    ),
+
+  getClaudeBridgeFolder: () =>
+    ipcRenderer.invoke("get-claude-bridge-folder"),
+
+  chooseClaudeBridgeFolder: () =>
+    ipcRenderer.invoke("choose-claude-bridge-folder"),
+
+  clearClaudeBridgeFolder: () =>
+    ipcRenderer.invoke("clear-claude-bridge-folder"),
+
+  checkClaudeResult: () =>
+    ipcRenderer.invoke("check-claude-result"),
 
   loadCategoryRules: () =>
     ipcRenderer.invoke(

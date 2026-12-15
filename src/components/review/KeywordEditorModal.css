@@ -1,0 +1,62 @@
+.keyword-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 999px;
+  border: 1px solid #d1d5db;
+  background: #f3f4f6;
+  color: #111827;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: grab;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+
+.keyword-chip.important {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
+.keyword-chip.dragging {
+  opacity: 0.4;
+}
+
+.keyword-chip.drag-over {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.35);
+}
+
+.keyword-chip .chip-index {
+  font-size: 11px;
+  font-weight: 700;
+  color: #9ca3af;
+}
+
+.keyword-chip.important .chip-index {
+  color: #60a5fa;
+}
+
+.keyword-chip .chip-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.08);
+  color: #4b5563;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.keyword-chip .chip-delete:hover {
+  background: #ef4444;
+  color: #fff;
+}

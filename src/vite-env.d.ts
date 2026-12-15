@@ -7,6 +7,8 @@ interface Window {
   electronAPI: {
     selectFolder: () => Promise<string | null>;
 
+    getPathForFile: (file: File) => string;
+
    scanFolder: (
   folderPath: string
 ) => Promise<
@@ -45,8 +47,74 @@ interface Window {
   title: string;
   category: string;
   colorspace: string;
+  templateFile?: string;
+  sourceTitle?: string;
+  sourceKeywords?: string;
+  sourceTemplateSize?: string;
+  sourcePages?: string;
 }[]
 >;
+
+    updateTemplateMetadata: (input: {
+      folderPath: string;
+      title: string;
+      keywords: string;
+      templateSize: string;
+      pages: string;
+    }) => Promise<{
+      success: boolean;
+      title: string;
+      templateFile: string;
+      keywords: string;
+      keywordCount: number;
+      comments: string;
+      backupPath: string;
+    }>;
+
+    exportClaudeRequest: (
+      templates: object[]
+    ) => Promise<{
+      packPath: string;
+      templateCount: number;
+      missingPreviews: number;
+      bridgeFolder: string;
+      cleanedUp: string[];
+    }>;
+
+    getClaudeBridgeFolder: () => Promise<string>;
+    chooseClaudeBridgeFolder: () => Promise<string>;
+    clearClaudeBridgeFolder: () => Promise<string>;
+    checkClaudeResult: () => Promise<{
+      path: string;
+      modifiedAt: number;
+      isNew: boolean;
+    } | null>;
+
+    onClaudeExportProgress: (
+      callback: (progress: {
+        percent: number;
+        doneTemplates: number;
+        totalTemplates: number;
+        currentName: string;
+      }) => void
+    ) => () => void;
+    importClaudeMetadata: () => Promise<
+      | {
+          id: string;
+          folderName: string;
+          folderPath: string;
+          title: string;
+          titles: string[];
+          keywords: string;
+          keywordCount: number;
+          category: string;
+          templateSize: string;
+          pages: string;
+          colorspace: string;
+          notes: string;
+        }[]
+      | null
+    >;
 
     generateExcel: (
       templates: object[]

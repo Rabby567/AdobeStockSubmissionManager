@@ -23,6 +23,17 @@ interface TemplateStore {
     batch:string
   )=>void;
 
+  markMetadataSaved: (
+    index:number,
+    saved:{
+      title:string;
+      templateFile:string;
+      keywords:string;
+      keywordCount:number;
+      comments:string;
+    }
+  )=>void;
+
 }
 
 
@@ -45,6 +56,11 @@ export const useTemplateStore = create<TemplateStore>((set) => ({
 
       return {
         ...item,
+        // Snapshot of what is currently in the source files
+        sourceTitle: item.sourceTitle ?? item.title,
+        sourceKeywords: item.sourceKeywords ?? item.keywords,
+        sourceTemplateSize: item.sourceTemplateSize ?? item.templateSize,
+        sourcePages: item.sourcePages ?? item.pages,
         valid:
           validationErrors.length === 0,
         validationErrors,
@@ -82,6 +98,20 @@ if (field === "title") {
       ? `${prefix}_${cleanTitle}.zip`
       : `${cleanTitle}.zip`;
 }
+
+      if (field === "keywords") {
+        updatedItem.keywordCount = value
+          .split(",")
+          .map((k) => k.trim())
+          .filter(Boolean).length;
+      }
+
+      if (field === "templateSize" || field === "pages") {
+        updatedItem.comments =
+          updatedItem.templateSize && updatedItem.pages
+            ? `${updatedItem.templateSize}, ${updatedItem.pages}`
+            : "";
+      }
 
       const validationErrors = [];
 
@@ -125,6 +155,26 @@ if (field === "title") {
         validationErrors,
       };
     }),
+  })),
+
+  markMetadataSaved: (index, saved) =>
+  set((state) => ({
+    templates: state.templates.map((item, i) =>
+      i !== index
+        ? item
+        : {
+            ...item,
+            title: saved.title,
+            templateFile: saved.templateFile,
+            keywords: saved.keywords,
+            keywordCount: saved.keywordCount,
+            comments: saved.comments,
+            sourceTitle: saved.title,
+            sourceKeywords: saved.keywords,
+            sourceTemplateSize: item.templateSize,
+            sourcePages: item.pages,
+          }
+    ),
   })),
 
   removeTemplate: (index) =>

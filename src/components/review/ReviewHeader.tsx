@@ -4,11 +4,23 @@ import Button from "../ui/Button";
 type ReviewHeaderProps = {
   onGenerateExcel: () => void;
   onGeneratePackages: () => void;
+  onSaveAllMetadata: () => Promise<void>;
+  dirtyCount: number;
+  savingAll: boolean;
+  onExportClaude: () => Promise<void>;
+  onImportClaude: () => Promise<void>;
+  templateCount: number;
 };
 
 export default function ReviewHeader({
   onGenerateExcel,
   onGeneratePackages,
+  onSaveAllMetadata,
+  dirtyCount,
+  savingAll,
+  onExportClaude,
+  onImportClaude,
+  templateCount,
 }: ReviewHeaderProps) {
   return (
     <div style={styles.headerCard}>
@@ -41,6 +53,8 @@ export default function ReviewHeader({
             }}
           >
             Review scanned templates before generating Excel and ZIP packages.
+            Edit title, keywords, size or pages, then Save to Files to update
+            the main file and JPG metadata.
           </p>
         </div>
 
@@ -51,6 +65,44 @@ export default function ReviewHeader({
             flexWrap: "wrap",
           }}
         >
+          <Button
+  color="blue"
+  variant="outline"
+  size="lg"
+  loadingText="Saving..."
+  successText="Saved ✓"
+  disabled={dirtyCount === 0 || savingAll}
+  onClick={onSaveAllMetadata}
+>
+  {dirtyCount > 0
+    ? `💾 Save All to Files (${dirtyCount})`
+    : "💾 Save All to Files"}
+</Button>
+
+          <Button
+  color="blue"
+  variant="outline"
+  size="lg"
+  loadingText="Exporting..."
+  successText="Exported ✓"
+  disabled={templateCount === 0}
+  onClick={onExportClaude}
+>
+  🤖 Export for Muse
+</Button>
+
+          <Button
+  color="green"
+  variant="outline"
+  size="lg"
+  loadingText="Importing..."
+  successText="Imported ✓"
+  disabled={templateCount === 0}
+  onClick={onImportClaude}
+>
+  📥 Import from Muse
+</Button>
+
           <Button
   color="blue"
   variant="solid"

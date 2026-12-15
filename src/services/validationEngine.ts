@@ -28,6 +28,12 @@ export function validateTemplate(item: TemplateItem) {
     if (!item.keywords?.trim())
     errors.push("Missing Keywords");
 
+    if (item.title && item.title.length > 200)
+        errors.push(`Title Too Long (${item.title.length}/200)`);
+
+    if (item.title && /[\\/:*?"<>|]/.test(item.title))
+        errors.push("Invalid Character in Title");
+
     // Double Space
 
     if (/\s{2,}/.test(item.title))
@@ -83,8 +89,18 @@ if (
             .map((k: string) => k.trim())
             .filter(Boolean);
 
-        if (list.length > 50)
-            errors.push(`Keywords Too High (${list.length}/50)`);
+        if (list.length > 49)
+            errors.push(`Keywords Too High (${list.length}/49)`);
+
+        const seen = new Set<string>();
+        const duplicates = list.filter((k) => {
+            const key = k.toLowerCase();
+            if (seen.has(key)) return true;
+            seen.add(key);
+            return false;
+        });
+        if (duplicates.length > 0)
+            errors.push(`Duplicate Keywords: ${[...new Set(duplicates)].join(", ")}`);
 
     }
 

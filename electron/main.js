@@ -24,6 +24,21 @@ const {
   registerLicenseIPC,
 } = require("./license");
 
+const {
+  updateTemplateMetadata,
+} = require("./metadataWriter");
+
+const {
+  createExportPack,
+  parseImportData,
+  findLatestResult,
+  cleanupOldPacks,
+} = require("./claudeBridge");
+
+const {
+  detectTemplateInfo,
+} = require("./templateInfo");
+
 
 const LICENSE_SERVER =
   "https://script.google.com/macros/s/AKfycbwc4ixyTUHG6JpY7WFh5gw2f4ZOp0dLnUiucV6r26uU9qRg6lzq-_GusUOVYqbmjOyC/exec";
@@ -424,14 +439,38 @@ app.on("window-all-closed", () => {
 ipcMain.handle("scan-folder", async (event, folderPath) => {
   const folders = [];
 
-  const items = fs.readdirSync(folderPath, {
-    withFileTypes: true,
-  });
+  if (
+    !folderPath ||
+    !fs.existsSync(folderPath) ||
+    !fs.statSync(folderPath).isDirectory()
+  ) {
+    return folders;
+  }
+
+  // Accept both a parent folder containing template subfolders AND
+  // a single template folder itself (e.g. dragged & dropped directly).
+  const rootFiles = fs.readdirSync(folderPath);
+  const rootIsTemplate =
+    rootFiles.includes("Thumbnail.jpg") ||
+    rootFiles.includes("Preview1.jpg") ||
+    rootFiles.some((file) =>
+      [".psdt", ".ait", ".indt"].includes(
+        path.extname(file).toLowerCase()
+      )
+    );
+
+  const items = rootIsTemplate
+    ? [{ name: path.basename(folderPath), fullPath: folderPath }]
+    : fs
+        .readdirSync(folderPath, { withFileTypes: true })
+        .filter((item) => item.isDirectory())
+        .map((item) => ({
+          name: item.name,
+          fullPath: path.join(folderPath, item.name),
+        }));
 
   for (const item of items) {
-    if (!item.isDirectory()) continue;
-
-    const templateFolder = path.join(folderPath, item.name);
+    const templateFolder = item.fullPath;
 
     const files = fs.readdirSync(templateFolder);
     console.log(item.name);
@@ -639,9 +678,9 @@ if (keywordCount < 20) {
   );
 }
 
-if (keywordCount > 50) {
+if (keywordCount > 49) {
   validationErrors.push(
-    `Keywords Too High (${keywordCount}/50)`
+    `Keywords Too High (${keywordCount}/49)`
   );
 }
 
@@ -675,6 +714,21 @@ console.log("FINAL VALID:", valid);
 console.log("FINAL ERRORS:", validationErrors);
 
 
+ // .psdt canvas size/pages/colorspace come straight from the file
+ // header when the JPG comments do not already carry them.
+ const detectedInfo =
+   templateFiles.length > 0
+     ? detectTemplateInfo(
+         path.join(templateFolder, templateFiles[0])
+       )
+     : null;
+ if (!templateSize && detectedInfo?.templateSize) {
+   templateSize = detectedInfo.templateSize;
+ }
+ if (!pages && detectedInfo?.pages) {
+   pages = detectedInfo.pages;
+ }
+
  folders.push({
   name: item.name,
   path: templateFolder,
@@ -703,7 +757,7 @@ console.log("FINAL ERRORS:", validationErrors);
   filename: title + ".zip",
   title,
   category: "",
-  colorspace: "RGB",
+  colorspace: detectedInfo?.colorspace || "",
 
   templateCount: templateFiles.length,
 
@@ -711,6 +765,16 @@ console.log("FINAL ERRORS:", validationErrors);
     templateFiles.length > 0
       ? path.extname(templateFiles[0]).replace(".", "")
       : "",
+
+  templateFile:
+    templateFiles.length > 0
+      ? templateFiles[0]
+      : "",
+
+  sourceTitle: title,
+  sourceKeywords: keywords,
+  sourceTemplateSize: templateSize,
+  sourcePages: pages,
 
   keywordCount,
   valid,
@@ -726,6 +790,166 @@ console.log("FINAL ERRORS:", validationErrors);
 
   return folders;
 });
+
+
+// Save Review-page edits back to the source files:
+// title -> main file rename, keywords/size/pages -> JPG metadata.
+ipcMain.handle(
+  "update-template-metadata",
+  async (event, input) => {
+    const backupRoot = path.join(
+      app.getPath("userData"),
+      "metadata-backups"
+    );
+
+    return updateTemplateMetadata({
+      folderPath: input.folderPath,
+      title: input.title,
+      keywords: input.keywords,
+      templateSize: input.templateSize,
+      pages: input.pages,
+      backupRoot,
+    });
+  }
+);
+
+
+// Muse bridge: export a request pack for Muse (chat) and
+// import the claude-metadata-result.json Muse returns.
+// Claude Bridge folder: a folder inside the user's Google Drive
+// for Desktop sync area. Export packs written there upload to
+// Drive automatically, and Muse's result file syncs back down.
+function bridgeSettingsPath() {
+  return path.join(
+    app.getPath("userData"),
+    "claude-bridge-settings.json"
+  );
+}
+
+function loadBridgeSettings() {
+  try {
+    return JSON.parse(
+      fs.readFileSync(bridgeSettingsPath(), "utf8")
+    );
+  } catch {
+    return { folder: "", lastImported: "" };
+  }
+}
+
+function saveBridgeSettings(settings) {
+  fs.writeFileSync(
+    bridgeSettingsPath(),
+    JSON.stringify(settings, null, 2)
+  );
+}
+
+ipcMain.handle(
+  "get-claude-bridge-folder",
+  async () => loadBridgeSettings().folder || ""
+);
+
+ipcMain.handle(
+  "choose-claude-bridge-folder",
+  async () => {
+    const result = await dialog.showOpenDialog({
+      title:
+        "Choose a folder inside your Google Drive sync folder",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return loadBridgeSettings().folder || "";
+    }
+    const settings = loadBridgeSettings();
+    settings.folder = result.filePaths[0];
+    saveBridgeSettings(settings);
+    return settings.folder;
+  }
+);
+
+ipcMain.handle(
+  "clear-claude-bridge-folder",
+  async () => {
+    const settings = loadBridgeSettings();
+    settings.folder = "";
+    saveBridgeSettings(settings);
+    return "";
+  }
+);
+
+ipcMain.handle(
+  "check-claude-result",
+  async () => {
+    const { folder, lastImported } = loadBridgeSettings();
+    const latest = findLatestResult(folder);
+    if (!latest) return null;
+    const key = `${latest.path}|${latest.modifiedAt}`;
+    return { ...latest, isNew: key !== lastImported };
+  }
+);
+
+ipcMain.handle(
+  "export-claude-request",
+  async (event, templates) => {
+    const { folder } = loadBridgeSettings();
+    const useBridge =
+      folder && fs.existsSync(folder);
+    const result = createExportPack(
+      templates,
+      useBridge ? folder : app.getPath("desktop"),
+      (progress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send("claude-export-progress", progress);
+        }
+      }
+    );
+    const cleanedUp = useBridge
+      ? cleanupOldPacks(folder, result.packPath)
+      : [];
+    return {
+      ...result,
+      bridgeFolder: useBridge ? folder : "",
+      cleanedUp,
+    };
+  }
+);
+
+ipcMain.handle(
+  "import-claude-metadata",
+  async () => {
+    const settings = loadBridgeSettings();
+    const latest = findLatestResult(settings.folder);
+    const latestKey = latest
+      ? `${latest.path}|${latest.modifiedAt}`
+      : "";
+
+    // A fresh result synced down from Google Drive imports
+    // automatically; otherwise fall back to picking a file.
+    if (latest && latestKey !== settings.lastImported) {
+      const entries = parseImportData(
+        fs.readFileSync(latest.path, "utf8")
+      );
+      settings.lastImported = latestKey;
+      saveBridgeSettings(settings);
+      return entries;
+    }
+
+    const result = await dialog.showOpenDialog({
+      title: "Select claude-metadata-result.json",
+      properties: ["openFile"],
+      filters: [
+        { name: "Muse metadata JSON", extensions: ["json"] },
+      ],
+    });
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+
+    return parseImportData(
+      fs.readFileSync(result.filePaths[0], "utf8")
+    );
+  }
+);
 
 ipcMain.handle(
   "generate-packages",
@@ -864,6 +1088,13 @@ ipcMain.handle(
           item.path,
           file
         );
+
+        if (
+          file.startsWith(".") ||
+          !fs.statSync(source).isFile()
+        ) {
+          continue;
+        }
 
         const ext = path.extname(file).toLowerCase();
 

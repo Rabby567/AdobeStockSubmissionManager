@@ -8,6 +8,7 @@ import { useCategoryStore } from "../store/useCategoryStore";
 import Button from "../components/ui/Button";
 import { validateTemplate } from "../services/validationEngine";
 import { useSubmissionStore } from "../store/submissionStore";
+import toast from "react-hot-toast";
 
 type ScanResult = TemplateItem;
 
@@ -22,6 +23,8 @@ export default function Dashboard() {
   const [missingFiles, setMissingFiles] = useState(0);
   const [validationErrors, setValidationErrors] = useState(0);
   const [scanResults, setScanResults] = useState<ScanResult[]>([]);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
   const rules =useCategoryStore((state) => state.rules);
   const setTemplates = useTemplateStore(
     (state) => state.setTemplates
@@ -52,20 +55,19 @@ export default function Dashboard() {
 
 }, [setRules]);
 
-const handleFolderSelect = async () => {
+useEffect(() => {
+  const prevent = (e: DragEvent) => e.preventDefault();
+  window.addEventListener("dragover", prevent);
+  window.addEventListener("drop", prevent);
+  return () => {
+    window.removeEventListener("dragover", prevent);
+    window.removeEventListener("drop", prevent);
+  };
+}, []);
 
-  console.log("RULES:");
-  console.log(rules);
-
-  const folder =
-    await window.electronAPI.selectFolder();
-
-  if (!folder) return;
-
-  setSelectedFolder(folder);
-
-  const folders =
-    await window.electronAPI.scanFolder(folder);
+const processScannedFolders = (
+  folders: Awaited<ReturnType<typeof window.electronAPI.scanFolder>>
+) => {
 
   const enhancedFolders =
     folders.map((item) => {
@@ -90,10 +92,12 @@ const handleFolderSelect = async () => {
 
     category: detectedCategory,
 
-    colorspace: detectColorspace(
-  item.title,
-  item.templateSize
-),
+    colorspace:
+      item.colorspace ||
+      detectColorspace(
+        item.title,
+        item.templateSize
+      ),
 
     pages: item.pages || "",
 
@@ -138,6 +142,74 @@ return {
   setTemplates(enhancedFolders);
 
   console.log(enhancedFolders);
+  return enhancedFolders.length;
+};
+
+const scanPaths = async (paths: string[]) => {
+  setIsScanning(true);
+  try {
+    const allFolders = [];
+    const seenPaths = new Set<string>();
+
+    for (const folderPath of paths) {
+      const folders =
+        await window.electronAPI.scanFolder(folderPath);
+      for (const folder of folders) {
+        if (!seenPaths.has(folder.path)) {
+          seenPaths.add(folder.path);
+          allFolders.push(folder);
+        }
+      }
+    }
+
+    setSelectedFolder(paths.join("\n"));
+    const count = processScannedFolders(allFolders);
+
+    if (count === 0) {
+      toast.error(
+        "No template folders found. Drop a folder containing template subfolders, or template folders directly."
+      );
+    } else {
+      toast.success(`${count} template(s) found — open the Review page`);
+    }
+  } catch (error) {
+    console.error(error);
+    toast.error("Could not scan the dropped folder(s)");
+  } finally {
+    setIsScanning(false);
+  }
+};
+
+const handleFolderSelect = async () => {
+  const folder =
+    await window.electronAPI.selectFolder();
+
+  if (!folder) return;
+  await scanPaths([folder]);
+};
+
+const handleDrop = async (
+  e: React.DragEvent<HTMLDivElement>
+) => {
+  e.preventDefault();
+  setIsDragging(false);
+
+  const paths = Array.from(e.dataTransfer.files)
+    .map((file) => {
+      try {
+        return window.electronAPI.getPathForFile(file);
+      } catch {
+        return "";
+      }
+    })
+    .filter(Boolean);
+
+  if (paths.length === 0) {
+    toast.error("Please drop template folder(s) from File Explorer");
+    return;
+  }
+
+  await scanPaths(paths);
 };
 
   return (
@@ -197,10 +269,18 @@ return {
       </div>
 
       <div
+  onDragOver={(e) => {
+    e.preventDefault();
+    setIsDragging(true);
+  }}
+  onDragLeave={() => setIsDragging(false)}
+  onDrop={handleDrop}
   style={{
     marginTop: "30px",
-    background: "#ffffff",
-    border: "2px dashed #cbd5e1",
+    background: isDragging ? "#eff6ff" : "#ffffff",
+    border: isDragging
+      ? "2px dashed #2563eb"
+      : "2px dashed #cbd5e1",
     borderRadius: "18px",
     padding: "48px 40px",
     textAlign: "center",
@@ -226,9 +306,13 @@ return {
     lineHeight: 1.7,
   }}
 >
-  Drag & Drop template folders here
+  {isScanning
+    ? "Scanning folders..."
+    : isDragging
+      ? "Drop the folder(s) here"
+      : "Drag & Drop template folders here"}
   <br />
-  or click the button below
+  Parent folder, or template folders directly — or click the button below
 </p>
 
   <div
@@ -258,7 +342,7 @@ return {
           >
             Selected Folder:
             <br />
-            {selectedFolder}
+            <span style={{ whiteSpace: "pre-line" }}>{selectedFolder}</span>
           </div>
         )}
       </div>
