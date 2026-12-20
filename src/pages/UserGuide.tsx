@@ -328,7 +328,8 @@ const copyScript = async () => {
         can be added there (maximum 49).
         Rows with edits show "Unsaved changes" — click "Save to Files"
         (or "Save All to Files") and the app updates the source files:
-        the main template file is renamed to the new title, and the
+        the main template file and its folder are both renamed to the
+        new title (folder name = title), and the
         Tags + Comments (with 5-star Rating) are written into both
         Thumbnail.jpg and Preview1.jpg. Originals are backed up in the
         app data folder before every save. Then generate the CSV file.

@@ -4,6 +4,10 @@
  * Writes Review-page edits back to the source template files:
  *
  *   Title        -> main template file is renamed to "<Title>.ait/.psdt/.indt"
+ *                   AND the template folder itself is renamed to "<Title>",
+ *                   so folder name == title. Folder rename is best-effort:
+ *                   a name conflict or a locked folder only adds a warning
+ *                   to the result, the file save itself still succeeds.
  *   Keywords     -> Tags metadata of Thumbnail.jpg AND Preview1.jpg
  *   Size + Pages -> Comments metadata of both JPGs ("A4, 01 Pages")
  *   Rating       -> 5 stars on both JPGs
@@ -312,6 +316,121 @@ function findTemplateFile(folderPath) {
   return templateFiles[0];
 }
 
+
+// ---------------------------------------------------------------------------
+// Folder rename (folder name == title)
+// ---------------------------------------------------------------------------
+
+const WINDOWS_RESERVED_NAMES = new Set([
+  "con", "prn", "aux", "nul",
+  "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
+  "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+]);
+
+/**
+ * Folder name for a title. Uses the same rules as the main-file rename
+ * (validateTitle has already rejected illegal characters and trailing
+ * dots/spaces before this is called); reserved Windows device names and
+ * over-long names are reported instead of being written to disk.
+ */
+function folderNameForTitle(cleanTitle) {
+  const name = String(cleanTitle || "").trim();
+  if (!name) return { folderName: "", warning: "Title is empty, folder was not renamed." };
+  if (/[\\/:*?"<>|]/.test(name) || /[. ]$/.test(name)) {
+    return {
+      folderName: "",
+      warning: `Folder was not renamed: "${name}" is not a valid Windows folder name.`,
+    };
+  }
+  if (WINDOWS_RESERVED_NAMES.has(name.toLowerCase())) {
+    return {
+      folderName: "",
+      warning: `Folder was not renamed: "${name}" is a reserved Windows name.`,
+    };
+  }
+  if (name.length > 255) {
+    return {
+      folderName: "",
+      warning: "Folder was not renamed: title is longer than 255 characters.",
+    };
+  }
+  return { folderName: name, warning: "" };
+}
+
+/** Pure plan: what should happen to this folder for this title? */
+function planFolderRename(folderPath, cleanTitle, fsImpl = fs) {
+  const currentName = path.basename(folderPath);
+  const { folderName, warning } = folderNameForTitle(cleanTitle);
+  if (!folderName) {
+    return { action: "skip", folderName: currentName, folderPath, warning };
+  }
+  const targetPath = path.join(path.dirname(folderPath), folderName);
+  if (currentName === folderName) {
+    return { action: "same", folderName, folderPath, warning: "" };
+  }
+  if (
+    currentName.toLowerCase() !== folderName.toLowerCase() &&
+    fsImpl.existsSync(targetPath)
+  ) {
+    return {
+      action: "conflict",
+      folderName: currentName,
+      folderPath,
+      warning:
+        `Files saved, but the folder was NOT renamed: a folder named ` +
+        `"${folderName}" already exists next to it. Rename or remove that ` +
+        `folder first, then save again.`,
+    };
+  }
+  return { action: "rename", folderName, folderPath: targetPath, warning: "" };
+}
+
+/**
+ * Best-effort folder rename. Never throws: conflict / locked-folder
+ * failures come back as a warning so the file save stays successful.
+ */
+function renameTemplateFolder(folderPath, cleanTitle, fsImpl = fs) {
+  const plan = planFolderRename(folderPath, cleanTitle, fsImpl);
+  if (plan.action !== "rename") {
+    return {
+      folderRenamed: false,
+      folderName: plan.folderName,
+      folderPath: plan.folderPath,
+      folderRenameWarning: plan.warning || "",
+    };
+  }
+  try {
+    if (path.basename(folderPath).toLowerCase() === plan.folderName.toLowerCase()) {
+      // Case-only rename: go through a temporary name (Windows).
+      const tempPath = path.join(
+        path.dirname(folderPath),
+        `.metadata-folder-rename-${process.pid}-${Date.now()}`
+      );
+      fsImpl.renameSync(folderPath, tempPath);
+      fsImpl.renameSync(tempPath, plan.folderPath);
+    } else {
+      fsImpl.renameSync(folderPath, plan.folderPath);
+    }
+  } catch (error) {
+    return {
+      folderRenamed: false,
+      folderName: path.basename(folderPath),
+      folderPath,
+      folderRenameWarning:
+        `Files saved, but the folder could not be renamed to ` +
+        `"${plan.folderName}" (${error.message}). Close anything using ` +
+        `the folder (Explorer, Illustrator, Photoshop, Drive sync), ` +
+        `then save again.`,
+    };
+  }
+  return {
+    folderRenamed: true,
+    folderName: plan.folderName,
+    folderPath: plan.folderPath,
+    folderRenameWarning: "",
+  };
+}
+
 /**
  * Saves one template's edited metadata back to its source files.
  *
@@ -454,6 +573,10 @@ function updateTemplateMetadata(input) {
     );
   }
 
+  // File save + verification succeeded. Now rename the folder itself to
+  // the title (best-effort: conflict/locked folder = warning, not failure).
+  const folderResult = renameTemplateFolder(folderPath, cleanTitle);
+
   return {
     success: true,
     title: cleanTitle,
@@ -462,6 +585,10 @@ function updateTemplateMetadata(input) {
     keywordCount: keywordList.length,
     comments,
     backupPath,
+    folderRenamed: folderResult.folderRenamed,
+    folderName: folderResult.folderName,
+    folderPath: folderResult.folderPath,
+    folderRenameWarning: folderResult.folderRenameWarning,
   };
 }
 
@@ -472,5 +599,8 @@ module.exports = {
   buildComments,
   writeJpegMetadataBuffer,
   readJpegMetadataBuffer,
+  folderNameForTitle,
+  planFolderRename,
+  renameTemplateFolder,
   updateTemplateMetadata,
 };

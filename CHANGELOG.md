@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.8 — 2026-12-20 (folder rename on save)
+
+- **Folder renamed to the title on save** — pressing **Save to Files**
+  (or **Save All to Files**) now renames the template folder itself to
+  the title as well as the main .ait/.psdt/.indt file, so folder name
+  and template title are always the same. If a folder with that name
+  already exists next to it, or the folder is locked by another app,
+  the files still save and a warning explains why the folder kept its
+  old name — nothing is overwritten or merged.
+
 ## 1.1.7 — 2026-12-15
 
 A big upgrade from v1.1.6 — metadata editing now writes back to your

@@ -54,7 +54,7 @@ export default function ReviewHeader({
           >
             Review scanned templates before generating Excel and ZIP packages.
             Edit title, keywords, size or pages, then Save to Files to update
-            the main file and JPG metadata.
+            the main file, the folder name and JPG metadata.
           </p>
         </div>
 

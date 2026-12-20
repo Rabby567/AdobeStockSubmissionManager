@@ -1,7 +1,7 @@
 export const APP_CONFIG = {
   NAME: "Adobe Stock Submission Manager",
 
-  VERSION: "1.1.7",
+  VERSION: "1.1.8",
 
   AUTHOR: "Fazle Rabby",
 

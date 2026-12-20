@@ -31,6 +31,8 @@ interface TemplateStore {
       keywords:string;
       keywordCount:number;
       comments:string;
+      folderName?:string;
+      folderPath?:string;
     }
   )=>void;
 
@@ -164,6 +166,10 @@ if (field === "title") {
         ? item
         : {
             ...item,
+            // Folder is renamed to the title on save; keep the row
+            // pointing at the renamed folder for later saves/exports.
+            name: saved.folderName ?? item.name,
+            path: saved.folderPath ?? item.path,
             title: saved.title,
             templateFile: saved.templateFile,
             keywords: saved.keywords,

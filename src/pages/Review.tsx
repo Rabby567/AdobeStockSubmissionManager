@@ -152,7 +152,25 @@ useEffect(() => {
 
 
 // Write one template's edits back to its source files:
-// title -> main file rename, keywords/size/pages -> JPG metadata.
+// title -> main file + folder rename, keywords/size/pages -> JPG metadata.
+const notifySaveResult = (
+  result: {
+    templateFile: string;
+    folderRenamed?: boolean;
+    folderName?: string;
+    folderRenameWarning?: string;
+  },
+  prefix: string
+) => {
+  toast.success(
+    result.folderRenamed
+      ? `${prefix}: ${result.templateFile} (folder renamed to "${result.folderName}")`
+      : `${prefix}: ${result.templateFile}`
+  );
+  if (result.folderRenameWarning) {
+    toast(result.folderRenameWarning, { icon: "⚠️", duration: 8000 });
+  }
+};
 const saveMetadataToFiles = async (index: number) => {
   const item = templates[index];
   if (!item || !isMetadataDirty(item)) return;
@@ -169,7 +187,7 @@ const saveMetadataToFiles = async (index: number) => {
       });
 
     markMetadataSaved(index, result);
-    toast.success(`Saved to files: ${result.templateFile}`);
+    notifySaveResult(result, "Saved to files");
   } catch (error) {
     console.error(error);
     toast.error(
@@ -207,7 +225,7 @@ const applyKeywordsAndSave = async (index: number, keywords: string) => {
       });
 
     markMetadataSaved(index, result);
-    toast.success(`Keywords saved to files: ${result.templateFile}`);
+    notifySaveResult(result, "Keywords saved to files");
   } catch (error) {
     console.error(error);
     toast.error(

@@ -69,6 +69,10 @@ interface Window {
       keywordCount: number;
       comments: string;
       backupPath: string;
+      folderRenamed: boolean;
+      folderName: string;
+      folderPath: string;
+      folderRenameWarning: string;
     }>;
 
     exportClaudeRequest: (
